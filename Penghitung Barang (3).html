@@ -1,0 +1,543 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Penghitung Barang</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;900&display=swap" rel="stylesheet">
+    <!-- Tone.js untuk efek suara klik tanpa URL eksternal -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+    <style>
+        html, body {
+            font-family: 'Inter', sans-serif;
+            touch-action: none; /* Mencegah scroll, pull-to-refresh, dan double-tap zoom saat swipe/ketuk */
+            user-select: none;
+            -webkit-user-select: none;
+            -webkit-tap-highlight-color: transparent;
+            overscroll-behavior: none;
+            margin: 0;
+            padding: 0;
+            transition: background-color 0.25s ease, color 0.25s ease;
+        }
+        .tap-area {
+            touch-action: none;
+        }
+        @keyframes count-pop {
+            0% { transform: scale(1); }
+            45% { transform: scale(1.16); }
+            100% { transform: scale(1); }
+        }
+        .animate-count-pop {
+            animation: count-pop 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+        }
+        @keyframes swipe-down-pop {
+            0% { transform: translateY(0) scale(1); }
+            45% { transform: translateY(22px) scale(0.92); }
+            100% { transform: translateY(0) scale(1); }
+        }
+        .animate-swipe-down {
+            animation: swipe-down-pop 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+        }
+        @keyframes ripple-fade {
+            0% { transform: translate(-50%, -50%) scale(0.2); opacity: 0.45; }
+            100% { transform: translate(-50%, -50%) scale(2.8); opacity: 0; }
+        }
+        .tap-ripple {
+            position: fixed;
+            border-radius: 9999px;
+            width: 90px;
+            height: 90px;
+            pointer-events: none;
+            animation: ripple-fade 0.45s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+            z-index: 1;
+        }
+        .toast-badge {
+            transition: opacity 0.2s ease, transform 0.2s ease;
+        }
+        /* Dukungan responsif Landscape / Layar TV agar angka selalu proporsional */
+        @media (orientation: landscape) {
+            .counter-number {
+                font-size: clamp(6rem, 42vh, 28rem);
+            }
+        }
+    </style>
+</head>
+<body id="pageBody" class="bg-slate-950 text-slate-100 h-screen w-screen overflow-hidden flex flex-col">
+
+    <!-- Notifikasi Toast Halus (Hanya muncul sesaat saat mengubah fitur via keyboard) -->
+    <div id="toast" class="toast-badge fixed top-5 left-1/2 -translate-x-1/2 px-4 py-1.5 rounded-full text-xs font-semibold backdrop-blur-md bg-black/35 text-white opacity-0 pointer-events-none z-50 tracking-wide">
+    </div>
+
+    <!-- Seluruh Layar Menjadi Area Klik & Swipe (Tanpa Tombol & Tanpa Kode Warna) -->
+    <main id="tapArea" class="tap-area flex-1 w-full h-full flex flex-col items-center justify-center cursor-pointer relative p-6">
+
+        <!-- Tampilan Angka Besar -->
+        <div class="relative flex items-center justify-center z-10">
+            <span id="counterDisplay" class="counter-number relative text-[7rem] sm:text-[10rem] md:text-[13rem] font-black tracking-tighter drop-shadow-2xl select-none tabular-nums transition-transform duration-100 leading-none">
+                0
+            </span>
+        </div>
+
+        <!-- Petunjuk Singkat -->
+        <p id="hintText" class="absolute bottom-8 text-xs sm:text-sm font-medium pointer-events-none text-center px-4 opacity-60 z-10">
+            Ketuk / Spasi (+1) &bull; Geser panjang ke bawah / Backspace (-1) &bull; Tekan H untuk info shortcut
+        </p>
+    </main>
+
+    <!-- Panel Info Shortcut Tersembunyi (Hanya muncul saat menekan tombol H) -->
+    <div id="helpOverlay" class="fixed inset-0 bg-black/75 backdrop-blur-sm hidden items-center justify-center p-6 z-50">
+        <div class="bg-slate-900/95 border border-white/15 text-slate-100 rounded-2xl p-6 max-w-md w-full shadow-2xl">
+            <h2 class="text-lg font-bold mb-3 tracking-tight">Daftar Shortcut & Fitur Tersembunyi</h2>
+            <ul class="space-y-2 text-xs sm:text-sm text-slate-300">
+                <li><kbd class="px-1.5 py-0.5 bg-white/10 rounded font-mono text-white">Spasi</kbd> / <kbd class="px-1.5 py-0.5 bg-white/10 rounded font-mono text-white">↑</kbd> / Ketuk: Tambah sesuai kelipatan</li>
+                <li><kbd class="px-1.5 py-0.5 bg-white/10 rounded font-mono text-white">Backspace</kbd> / <kbd class="px-1.5 py-0.5 bg-white/10 rounded font-mono text-white">↓</kbd> / Swipe panjang ke bawah: Kurang</li>
+                <li><kbd class="px-1.5 py-0.5 bg-white/10 rounded font-mono text-white">Shift + Spasi</kbd>: Lompat +10 cepat</li>
+                <li><kbd class="px-1.5 py-0.5 bg-white/10 rounded font-mono text-white">R</kbd>: Reset angka ke 0</li>
+                <li><kbd class="px-1.5 py-0.5 bg-white/10 rounded font-mono text-white">Z</kbd>: Undo (batalkan perubahan terakhir)</li>
+                <li><kbd class="px-1.5 py-0.5 bg-white/10 rounded font-mono text-white">M</kbd>: Hidup / matikan suara klik</li>
+                <li><kbd class="px-1.5 py-0.5 bg-white/10 rounded font-mono text-white">V</kbd>: Hidup / matikan getar (haptic)</li>
+                <li><kbd class="px-1.5 py-0.5 bg-white/10 rounded font-mono text-white">L</kbd>: Kunci / buka kunci angka (anti salah pencet)</li>
+                <li><kbd class="px-1.5 py-0.5 bg-white/10 rounded font-mono text-white">F</kbd>: Mode Layar Penuh (Fullscreen)</li>
+                <li><kbd class="px-1.5 py-0.5 bg-white/10 rounded font-mono text-white">I</kbd>: Tampilkan / sembunyikan petunjuk di bawah</li>
+                <li><kbd class="px-1.5 py-0.5 bg-white/10 rounded font-mono text-white">C</kbd>: Salin angka saat ini ke clipboard</li>
+                <li><kbd class="px-1.5 py-0.5 bg-white/10 rounded font-mono text-white">1 / 2 / 5</kbd>: Ubah kelipatan hitung (step)</li>
+                <li><kbd class="px-1.5 py-0.5 bg-white/10 rounded font-mono text-white">0</kbd> / <kbd class="px-1.5 py-0.5 bg-white/10 rounded font-mono text-white">+</kbd> / <kbd class="px-1.5 py-0.5 bg-white/10 rounded font-mono text-white">-</kbd>: Tambah/Kurang cepat</li>
+                <li><kbd class="px-1.5 py-0.5 bg-white/10 rounded font-mono text-white">Q</kbd> / <kbd class="px-1.5 py-0.5 bg-white/10 rounded font-mono text-white">E</kbd>: Kurang -10 / Tambah +100</li>
+                <li><kbd class="px-1.5 py-0.5 bg-white/10 rounded font-mono text-white">D</kbd>: Gandakan angka saat ini (×2)</li>
+                <li><kbd class="px-1.5 py-0.5 bg-white/10 rounded font-mono text-white">H</kbd> / <kbd class="px-1.5 py-0.5 bg-white/10 rounded font-mono text-white">Esc</kbd>: Tutup panduan ini</li>
+            </ul>
+            <p class="mt-4 text-[11px] text-slate-400">Tekan <b>H</b> atau ketuk di mana saja untuk menutup.</p>
+        </div>
+    </div>
+
+    <script>
+        (function () {
+            'use strict';
+
+            // Konstanta konfigurasi swipe panjang
+            const MIN_SWIPE_DOWN_DISTANCE = 140; // Jarak minimal geser ke bawah (px) agar terdeteksi sebagai -1
+            const MAX_HORIZONTAL_DRIFT = 110;    // Batas toleransi geser ke samping (px)
+
+            // State Aplikasi (selalu mulai dari 0 setiap refresh/masuk halaman)
+            let count = 0;
+            let step = 1;
+            let soundEnabled = true;
+            let vibrateEnabled = true;
+            let isLocked = false;
+            let showHint = true;
+            let history = [];
+            let synth = null;
+            let toastTimer = null;
+
+            // State deteksi Pointer / Swipe
+            let activePointerId = null;
+            let pointerStartY = 0;
+            let pointerStartX = 0;
+            let isPointerDown = false;
+            let didSwipe = false;
+
+            // Elemen DOM
+            const pageBody = document.getElementById('pageBody');
+            const counterDisplay = document.getElementById('counterDisplay');
+            const hintText = document.getElementById('hintText');
+            const tapArea = document.getElementById('tapArea');
+            const toast = document.getElementById('toast');
+            const helpOverlay = document.getElementById('helpOverlay');
+
+            /**
+             * Menampilkan notifikasi toast singkat tanpa mengganggu layar hitung
+             * @param {string} message - Pesan singkat
+             */
+            function showToast(message) {
+                toast.textContent = message;
+                toast.style.opacity = '1';
+                toast.style.transform = 'translate(-50%, 0)';
+                if (toastTimer) clearTimeout(toastTimer);
+                toastTimer = setTimeout(function () {
+                    toast.style.opacity = '0';
+                    toast.style.transform = 'translate(-50%, -6px)';
+                }, 1300);
+            }
+
+            /**
+             * Efek gelombang visual halus di titik sentuh/klik layar
+             */
+            function spawnRipple(x, y, textColor) {
+                const ripple = document.createElement('div');
+                ripple.className = 'tap-ripple';
+                ripple.style.left = x + 'px';
+                ripple.style.top = y + 'px';
+                ripple.style.backgroundColor = textColor;
+                document.body.appendChild(ripple);
+                ripple.addEventListener('animationend', function () {
+                    ripple.remove();
+                });
+            }
+
+            /**
+             * Menyimpan riwayat angka sebelumnya untuk fitur Undo (Z)
+             */
+            function pushHistory(prevValue) {
+                history.push(prevValue);
+                if (history.length > 50) history.shift();
+            }
+
+            /**
+             * Menghasilkan warna background unik non-template menggunakan algoritma Golden Angle (137.508°)
+             * @param {number} n - Angka hitungan saat ini
+             * @returns {{ bg: string, text: string }} Warna background dan warna teks dengan kontras terbaik
+             */
+            function getUniqueBackgroundColor(n) {
+                if (n === 0) {
+                    return { bg: '#0f172a', text: '#f8fafc' };
+                }
+                const hue = (n * 137.508 + 23) % 360;
+                const saturation = 28 + ((n * 43) % 52); // 28% - 79% (termasuk warna muted/earthy yang jarang dipakai)
+                const lightness = 18 + ((n * 61) % 62);  // 18% - 79%
+                const isLight = lightness > 55;
+                return {
+                    bg: `hsl(${hue.toFixed(2)}, ${saturation}%, ${lightness}%)`,
+                    text: isLight ? '#0f172a' : '#f8fafc'
+                };
+            }
+
+            /**
+             * Memainkan suara klik halus menggunakan Tone.js
+             * @param {string} note - Nada suara (misal: 'C5', 'G4')
+             */
+            function playClickSound(note) {
+                if (!soundEnabled) return;
+                try {
+                    if (typeof Tone === 'undefined') return;
+                    if (Tone.context && Tone.context.state !== 'running') {
+                        Tone.start();
+                    }
+                    if (!synth) {
+                        synth = new Tone.Synth({
+                            oscillator: { type: 'sine' },
+                            envelope: { attack: 0.005, decay: 0.06, sustain: 0, release: 0.05 }
+                        }).toDestination();
+                        synth.volume.value = -10;
+                    }
+                    synth.triggerAttackRelease(note, '32n');
+                } catch (e) {
+                    // Abaikan jika browser memblokir autoplay audio
+                }
+            }
+
+            /**
+             * Memberikan efek getar tipis di HP (Haptic Feedback)
+             * @param {number} duration - Durasi getar dalam milidetik
+             */
+            function triggerHaptic(duration = 15) {
+                if (!vibrateEnabled) return;
+                try {
+                    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+                        navigator.vibrate(duration);
+                    }
+                } catch (e) {
+                    // Abaikan jika tidak didukung
+                }
+            }
+
+            /**
+             * Memperbarui angka, warna background unik, kontras teks, dan animasi
+             * @param {'pop'|'swipe'|'none'} animationType
+             */
+            function updateDisplay(animationType = 'none') {
+                counterDisplay.textContent = count;
+
+                const theme = getUniqueBackgroundColor(count);
+                pageBody.style.backgroundColor = theme.bg;
+                pageBody.style.color = theme.text;
+                counterDisplay.style.color = theme.text;
+                hintText.style.color = theme.text;
+
+                if (animationType === 'pop') {
+                    counterDisplay.classList.remove('animate-count-pop', 'animate-swipe-down');
+                    void counterDisplay.offsetWidth;
+                    counterDisplay.classList.add('animate-count-pop');
+                } else if (animationType === 'swipe') {
+                    counterDisplay.classList.remove('animate-count-pop', 'animate-swipe-down');
+                    void counterDisplay.offsetWidth;
+                    counterDisplay.classList.add('animate-swipe-down');
+                }
+            }
+
+            /**
+             * Mereset angka ke 0 setiap halaman dimuat atau di-refresh
+             */
+            function resetOnLoad() {
+                count = 0;
+                history = [];
+                try {
+                    localStorage.removeItem('penghitung_barang_count');
+                } catch (e) {
+                    // Abaikan jika localStorage tidak tersedia
+                }
+                updateDisplay('none');
+            }
+
+            /**
+             * Menambah hitungan sesuai step (default +1)
+             */
+            function increment(customStep) {
+                if (isLocked) {
+                    showToast('Terkunci (Tekan L untuk membuka)');
+                    return;
+                }
+                const delta = typeof customStep === 'number' ? customStep : step;
+                pushHistory(count);
+                count += delta;
+                updateDisplay('pop');
+                playClickSound('C5');
+                triggerHaptic(15);
+            }
+
+            /**
+             * Mengurangi hitungan sesuai step (default -1) dengan batas minimum 0
+             */
+            function decrement(customStep) {
+                if (isLocked) {
+                    showToast('Terkunci (Tekan L untuk membuka)');
+                    return;
+                }
+                if (count <= 0) return;
+                const delta = typeof customStep === 'number' ? customStep : step;
+                pushHistory(count);
+                count = Math.max(0, count - delta);
+                updateDisplay('swipe');
+                playClickSound('G4');
+                triggerHaptic(25);
+            }
+
+            /**
+             * Membatalkan perubahan angka terakhir (Undo)
+             */
+            function undo() {
+                if (isLocked) {
+                    showToast('Terkunci (Tekan L untuk membuka)');
+                    return;
+                }
+                if (history.length === 0) {
+                    showToast('Tidak ada riwayat');
+                    return;
+                }
+                count = history.pop();
+                updateDisplay('swipe');
+                playClickSound('A4');
+                showToast('Undo');
+            }
+
+            /**
+             * Menyalin angka saat ini ke clipboard
+             */
+            function copyCount() {
+                const tempInput = document.createElement('textarea');
+                tempInput.value = String(count);
+                document.body.appendChild(tempInput);
+                tempInput.select();
+                try {
+                    document.execCommand('copy');
+                    showToast('Angka disalin: ' + count);
+                } catch (e) {
+                    showToast('Gagal menyalin');
+                }
+                tempInput.remove();
+            }
+
+            /**
+             * Toggle Mode Layar Penuh (Fullscreen)
+             */
+            function toggleFullscreen() {
+                try {
+                    if (!document.fullscreenElement) {
+                        document.documentElement.requestFullscreen();
+                        showToast('Mode Layar Penuh');
+                    } else {
+                        document.exitFullscreen();
+                        showToast('Keluar Layar Penuh');
+                    }
+                } catch (e) {
+                    showToast('Fullscreen tidak didukung');
+                }
+            }
+
+            /**
+             * Toggle Panduan Shortcut (H)
+             */
+            function toggleHelp(forceClose) {
+                if (forceClose) {
+                    helpOverlay.classList.add('hidden');
+                    helpOverlay.classList.remove('flex');
+                    return;
+                }
+                const isHidden = helpOverlay.classList.contains('hidden');
+                if (isHidden) {
+                    helpOverlay.classList.remove('hidden');
+                    helpOverlay.classList.add('flex');
+                } else {
+                    helpOverlay.classList.add('hidden');
+                    helpOverlay.classList.remove('flex');
+                }
+            }
+
+            helpOverlay.addEventListener('click', function () {
+                toggleHelp(true);
+            });
+
+            // Menggunakan Pointer Events agar bekerja mulus & konsisten di HP (sentuhan) maupun Desktop (mouse)
+            tapArea.addEventListener('pointerdown', function (e) {
+                if (e.button !== undefined && e.button !== 0) return;
+                if (activePointerId !== null) return; // Cegah bug multi-touch
+
+                activePointerId = e.pointerId;
+                isPointerDown = true;
+                didSwipe = false;
+                pointerStartY = e.clientY;
+                pointerStartX = e.clientX;
+                try {
+                    tapArea.setPointerCapture(e.pointerId);
+                } catch (err) {
+                    // Abaikan jika browser tidak mendukung setPointerCapture
+                }
+            });
+
+            tapArea.addEventListener('pointermove', function (e) {
+                if (!isPointerDown || e.pointerId !== activePointerId || didSwipe) return;
+
+                const deltaY = e.clientY - pointerStartY;
+                const deltaX = Math.abs(e.clientX - pointerStartX);
+
+                if (deltaY >= MIN_SWIPE_DOWN_DISTANCE && deltaX <= MAX_HORIZONTAL_DRIFT) {
+                    didSwipe = true;
+                    decrement();
+                }
+            });
+
+            tapArea.addEventListener('pointerup', function (e) {
+                if (!isPointerDown || e.pointerId !== activePointerId) return;
+
+                const deltaY = Math.abs(e.clientY - pointerStartY);
+                const deltaX = Math.abs(e.clientX - pointerStartX);
+
+                isPointerDown = false;
+                activePointerId = null;
+
+                // Hanya tambah angka jika tidak melakukan swipe ke bawah dan bukan geseran panjang
+                if (!didSwipe && deltaY < 35 && deltaX < 35) {
+                    if (!isLocked) {
+                        const theme = getUniqueBackgroundColor(count + step);
+                        spawnRipple(e.clientX, e.clientY, theme.text);
+                    }
+                    increment();
+                }
+                didSwipe = false;
+            });
+
+            tapArea.addEventListener('pointercancel', function (e) {
+                if (e.pointerId !== activePointerId) return;
+                isPointerDown = false;
+                activePointerId = null;
+                didSwipe = false;
+            });
+
+            // Dukungan Tombol Fisik Volume Down & Keyboard (Spasi untuk +1, Backspace untuk -1, serta 10+ shortcut fitur)
+            window.addEventListener('keydown', function (e) {
+                // Cegah pengurangan/penambahan beruntun saat tombol ditahan
+                if (e.repeat) return;
+
+                const key = e.key.toLowerCase();
+
+                if (e.code === 'Space' || e.key === 'ArrowUp' || e.key === '+' || e.key === '=') {
+                    e.preventDefault();
+                    if (e.shiftKey && e.code === 'Space') {
+                        increment(10);
+                        showToast('+10');
+                    } else {
+                        increment();
+                    }
+                } else if (
+                    e.key === 'Backspace' ||
+                    e.code === 'Backspace' ||
+                    e.key === 'AudioVolumeDown' ||
+                    e.key === 'VolumeDown' ||
+                    e.code === 'AudioVolumeDown' ||
+                    e.code === 'VolumeDown' ||
+                    e.key === 'ArrowDown' ||
+                    e.key === '-'
+                ) {
+                    e.preventDefault();
+                    decrement();
+                } else if (key === 'r') {
+                    e.preventDefault();
+                    if (isLocked) {
+                        showToast('Terkunci (Tekan L untuk membuka)');
+                    } else {
+                        pushHistory(count);
+                        count = 0;
+                        updateDisplay('swipe');
+                        showToast('Reset ke 0');
+                    }
+                } else if (key === 'z') {
+                    e.preventDefault();
+                    undo();
+                } else if (key === 'm') {
+                    soundEnabled = !soundEnabled;
+                    showToast(soundEnabled ? 'Suara: Nyala' : 'Suara: Mati');
+                } else if (key === 'v') {
+                    vibrateEnabled = !vibrateEnabled;
+                    showToast(vibrateEnabled ? 'Getar: Nyala' : 'Getar: Mati');
+                } else if (key === 'l') {
+                    isLocked = !isLocked;
+                    showToast(isLocked ? 'Angka Terkunci' : 'Kunci Dibuka');
+                } else if (key === 'f') {
+                    e.preventDefault();
+                    toggleFullscreen();
+                } else if (key === 'i') {
+                    showHint = !showHint;
+                    hintText.style.opacity = showHint ? '0.6' : '0';
+                    showToast(showHint ? 'Petunjuk Ditampilkan' : 'Petunjuk Disembunyikan');
+                } else if (key === 'c') {
+                    copyCount();
+                } else if (key === 'q') {
+                    e.preventDefault();
+                    decrement(10);
+                    showToast('-10');
+                } else if (key === 'e') {
+                    e.preventDefault();
+                    increment(100);
+                    showToast('+100');
+                } else if (key === 'd') {
+                    e.preventDefault();
+                    if (isLocked) {
+                        showToast('Terkunci (Tekan L untuk membuka)');
+                    } else if (count > 0) {
+                        pushHistory(count);
+                        count = count * 2;
+                        updateDisplay('pop');
+                        playClickSound('E5');
+                        showToast('Digandakan (×2)');
+                    }
+                } else if (key === 'h') {
+                    toggleHelp();
+                } else if (e.key === 'Escape') {
+                    toggleHelp(true);
+                } else if (key === '1' || key === '2' || key === '5') {
+                    step = parseInt(key, 10);
+                    showToast('Kelipatan hitung: +' + step + ' / -' + step);
+                } else if (key === '0') {
+                    step = 1;
+                    showToast('Kelipatan kembali ke +1 / -1');
+                }
+            });
+
+            // Inisialisasi awal: selalu reset ke 0 saat halaman dimuat
+            resetOnLoad();
+        })();
+    </script>
+</body>
+</html>
